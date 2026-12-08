@@ -182,10 +182,37 @@ const fn bertoni_round(s: &mut [u64; 25], rc: u64) {
     }
 }
 
+/// The permutation every sponge calls. Each variant is one non-generic,
+/// never-inlined function holding [`keccak_p1600`] (which is therefore
+/// `inline(always)`), so a program whose crates all use this sponge links
+/// one copy (~77 KB on SBF) instead of one per crate that instantiates
+/// [`Shake`].
+#[inline(always)]
+const fn keccak<const TURBO: bool>(s: &mut [u64; 25]) {
+    if TURBO {
+        keccak_p1600_12(s)
+    } else {
+        keccak_f1600(s)
+    }
+}
+
+/// Keccak-f[1600], all 24 rounds (SHAKE).
+#[inline(never)]
+const fn keccak_f1600(s: &mut [u64; 25]) {
+    keccak_p1600::<false>(s)
+}
+
+/// Keccak-p[1600, 12], the last 12 rounds (TurboSHAKE).
+#[inline(never)]
+const fn keccak_p1600_12(s: &mut [u64; 25]) {
+    keccak_p1600::<true>(s)
+}
+
 /// Keccak-p[1600, 24], i.e. Keccak-f[1600], when `TURBO` is false; the last
 /// twelve rounds with their constants `RC[12..24]` (Keccak-p[1600, 12], RFC
 /// 9861) when it is true. The lane-complementing pattern is invariant per
 /// round, so the entry and exit complements are the same for both.
+#[inline(always)]
 const fn keccak_p1600<const TURBO: bool>(s: &mut [u64; 25]) {
     // Entry: complement the 6 CS lanes once.
     complement_lanes(s);
@@ -309,7 +336,7 @@ impl<const BITS: usize, const TURBO: bool> Shake<BITS, TURBO> {
             self.state[lane] ^= (data[i] as u64) << shift;
             self.pos += 1;
             if self.pos == Self::RATE {
-                keccak_p1600::<TURBO>(&mut self.state);
+                keccak::<TURBO>(&mut self.state);
                 self.pos = 0;
             }
             i += 1;
@@ -333,7 +360,7 @@ impl<const BITS: usize, const TURBO: bool> Shake<BITS, TURBO> {
             self.pos += 8;
             i += 8;
             if self.pos == Self::RATE {
-                keccak_p1600::<TURBO>(&mut self.state);
+                keccak::<TURBO>(&mut self.state);
                 self.pos = 0;
             }
         }
@@ -345,7 +372,7 @@ impl<const BITS: usize, const TURBO: bool> Shake<BITS, TURBO> {
             self.state[lane] ^= (data[i] as u64) << shift;
             self.pos += 1;
             if self.pos == Self::RATE {
-                keccak_p1600::<TURBO>(&mut self.state);
+                keccak::<TURBO>(&mut self.state);
                 self.pos = 0;
             }
             i += 1;
@@ -373,7 +400,7 @@ impl<const BITS: usize, const TURBO: bool> Shake<BITS, TURBO> {
         self.state[lane] ^= (DOMAIN as u64) << shift;
         let last = Self::RATE - 1;
         self.state[last / 8] ^= 0x80u64 << (8 * (last % 8));
-        keccak_p1600::<TURBO>(&mut self.state);
+        keccak::<TURBO>(&mut self.state);
         self.pos = 0;
         Xof { sponge: self }
     }
@@ -465,7 +492,7 @@ impl<const BITS: usize, const TURBO: bool> Xof<'_, BITS, TURBO> {
     /// [`rate_lanes`](Self::rate_lanes)).
     #[inline]
     pub const fn permute(&mut self) {
-        keccak_p1600::<TURBO>(&mut self.sponge.state);
+        keccak::<TURBO>(&mut self.sponge.state);
     }
 
     /// Squeeze exactly `LEN` bytes, handling rate-boundary permutes. `LEN`
@@ -488,7 +515,7 @@ impl<const BITS: usize, const TURBO: bool> Xof<'_, BITS, TURBO> {
             s.pos += 1;
             i += 1;
             if s.pos == Self::RATE {
-                keccak_p1600::<TURBO>(&mut s.state);
+                keccak::<TURBO>(&mut s.state);
                 s.pos = 0;
             }
         }
@@ -505,7 +532,7 @@ impl<const BITS: usize, const TURBO: bool> Xof<'_, BITS, TURBO> {
             s.pos += 8;
             i += 8;
             if s.pos == Self::RATE {
-                keccak_p1600::<TURBO>(&mut s.state);
+                keccak::<TURBO>(&mut s.state);
                 s.pos = 0;
             }
         }
@@ -518,7 +545,7 @@ impl<const BITS: usize, const TURBO: bool> Xof<'_, BITS, TURBO> {
             s.pos += 1;
             i += 1;
             if s.pos == Self::RATE {
-                keccak_p1600::<TURBO>(&mut s.state);
+                keccak::<TURBO>(&mut s.state);
                 s.pos = 0;
             }
         }
